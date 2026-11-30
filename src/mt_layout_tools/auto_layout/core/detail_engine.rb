@@ -177,7 +177,7 @@ module MTDesign
         end
 
         def shift_anchors(page, k, dx, dy)
-          Array((page['manual_dims'] || {})[k]).each do |d|
+          (Array((page['manual_dims'] || {})[k]) + Array((page['dim_trash'] || {})[k])).each do |d|
             next unless d.is_a?(Hash)
 
             d['a'] = shift_pt(d['a'], dx, dy) if d['a'].is_a?(Array)

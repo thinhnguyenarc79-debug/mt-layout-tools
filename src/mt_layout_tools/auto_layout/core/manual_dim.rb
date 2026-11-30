@@ -80,7 +80,7 @@ module MTDesign
             'off' => num(d['off'] || 4.5, side == 'in' ? -1.0e5 : -80, side == 'in' ? 1.0e5 : 80),
             'ra' => clean_ref(d['ra']), 'rb' => clean_ref(d['rb']),
             'hidden' => d['hidden'] == true
-          }.merge(DimEdit.clean_text_fields(d)) # nội dung hiển thị / dời chữ / cỡ / đậm / khóa (v2.15)
+          }.merge(DimEdit.clean_text_fields(d)).merge(d['bulk'].to_s =~ /\A[\w-]{1,24}\z/ ? { 'bulk' => d['bulk'].to_s } : {}) # nội dung hiển thị / dời chữ / cỡ / đậm / khóa (v2.15)
         end
 
         # page['manual_dims'] từ giao diện / tệp: bỏ mục hỏng, bỏ trùng (cùng 2 điểm + cùng phương đo).

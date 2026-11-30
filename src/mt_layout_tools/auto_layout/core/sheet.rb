@@ -563,7 +563,8 @@ module MTDesign
           v[:dim_result] = nil
           if v[:dims] && page.fetch('dims', true)
             obs = Array(@obstacles) + note_boxes(cv, page['notes'])
-            dpg = page.merge('obstacles' => obs, 'dim_over' => (page['dim_over'] || {})[v[:key].to_s] || {})
+            dpg = page.merge('obstacles' => obs, 'dim_over' => (page['dim_over'] || {})[v[:key].to_s] || {},
+                             'chain_off' => (page['dim_chain_off'] || {})[v[:key].to_s] || {})
             if v[:swing_pad]
               # dãy DIM lùi ra ngoài cung mở cánh
               doff = (page['dimoff'] || {}).dup

@@ -1670,9 +1670,20 @@
     $('mdKind').value = c.kind; $('mdAxis').value = c.axis; $('mdSide').value = c.side; $('mdSnap').checked = c.snap;
     var keys = (S.info && S.info.view_keys) || [], rows = [], selk = (S.selDims || []).map(function (x) { return x.key + '|' + x.id; });
     keys.forEach(function (k) {
+      // v2.19.0: chuỗi DIM tự động ẩn/xóa hàng loạt + DIM thủ công xóa/ẩn hàng loạt -> 1 dòng mỗi nhóm, nút ↺ khôi phục
+      var co = (p && p.dim_chain_off && p.dim_chain_off[k]) || {};
+      Object.keys(co).forEach(function (c) {
+        var n = dimsOf(k).filter(function (d) { return d.origin === 'auto' && d.chain === c && d.bulk; }).length;
+        rows.push('<div class="it mdrow gone" data-k="' + esc(k) + '" data-chain="' + esc(c) + '" data-o="bulk"><span class="nm">' + n + ' đoạn</span><span class="auto">DIM tự động ' +
+          esc(CHAIN_VN[c] || c) + ' – ' + (co[c] === 'deleted' ? 'ĐÃ XÓA' : 'ẩn') + ' hàng loạt · ' + esc(viewName(k)) + '</span><button class="mdbulk" title="Khôi phục chuỗi DIM này">↺</button></div>');
+      });
+      var mb = mdList(k).filter(function (m) { return m.bulk; }).length + ((p && p.dim_trash && p.dim_trash[k]) || []).length;
+      if (mb) rows.push('<div class="it mdrow gone" data-k="' + esc(k) + '" data-o="bulkman"><span class="nm">' + mb + ' DIM</span><span class="auto">DIM thủ công ẩn/xóa hàng loạt · ' +
+        esc(viewName(k)) + '</span><button class="mdbulk" title="Khôi phục DIM thủ công">↺</button></div>');
       // DIM tự động đã chỉnh (đã sửa / ẩn / xóa / khóa) + DIM thủ công
       dimsOf(k).forEach(function (d) {
-        if (d.origin === 'auto' && !d.user_modified) return;
+        if (d.origin === 'auto' && (!d.user_modified || d.bulk)) return; // đoạn thuộc chuỗi ẩn/xóa hàng loạt: gộp ở dòng chuỗi
+        if (d.origin === 'manual' && d.hidden && (mdFind(k, d.id) || {}).bulk) return; // đã gộp ở dòng hàng loạt
         var on = selk.indexOf(k + '|' + d.id) >= 0, bad = d.status === 'broken';
         var tags = [d.origin === 'auto' ? 'tự động đã sửa' : 'thủ công', MD_AXES[d.axis]];
         if (d.origin === 'manual' && mdFind(k, d.id) && mdFind(k, d.id).kind === 'clear') tags.push('thông thủy');
@@ -1699,6 +1710,10 @@
   $('mdGapBtn').onclick = function () { mdStart(true); };
   $('mdList').addEventListener('click', function (e) {
     var row = e.target.closest('.mdrow'); if (!row) return;
+    if (row.dataset.o === 'bulk' || row.dataset.o === 'bulkman') {
+      if (e.target.classList.contains('mdbulk')) bulkRestore(row.dataset.k, row.dataset.chain || null, row.dataset.o === 'bulkman');
+      return;
+    }
     var k = row.dataset.k, id = row.dataset.id, org = row.dataset.o, sl = { key: k, id: id, origin: org === 'manual' ? 'manual' : 'auto' };
     if (org === 'orphan' || e.target.classList.contains('mdrestore')) { dimRestore(sl); return; }
     if (e.target.classList.contains('mddel')) { mdDelete(k, id); return; }
@@ -1881,6 +1896,12 @@
     it('restore', 'Khôi phục tự động');
     h.push('<div class="sep"></div>');
     it('hide', d.hidden ? 'Hiện DIM' : 'Ẩn DIM'); it('del', 'Xóa DIM'); it('lock', d.locked ? 'Mở khóa DIM' : 'Khóa DIM');
+    // v2.19.0: xóa / ẩn DIM hàng loạt – chỉ trong hình chiếu chứa DIM vừa nhấp (sel.key)
+    h.push('<div class="sep"></div><div class="lb">XÓA / ẨN DIM HÀNG LOẠT</div>');
+    it('bhide:right', 'Ẩn toàn bộ DIM bên phải hình chiếu'); it('bdel:right', 'Xóa toàn bộ DIM bên phải hình chiếu…');
+    it('bhide:left', 'Ẩn toàn bộ DIM bên trái hình chiếu'); it('bdel:left', 'Xóa toàn bộ DIM bên trái hình chiếu…');
+    it('bhide:chain', 'Ẩn chuỗi DIM đang chọn'); it('bdel:chain', 'Xóa chuỗi DIM đang chọn…');
+    if (bulkAny(sel.key)) it('brestore', 'Khôi phục các DIM đã ẩn / xóa hàng loạt');
     h.push('<div class="sep"></div>'); it('mdadd', 'Thêm đoạn DIM bị thiếu (2 điểm)'); it('viewmenu', 'Menu hình chiếu…');
     m.innerHTML = h.join(''); m.hidden = false;
     m.style.left = Math.max(4, Math.min(x, window.innerWidth - m.offsetWidth - 4)) + 'px';
@@ -1900,8 +1921,99 @@
       else if (act === 'del') dimDelete(sel);
       else if (act === 'lock') dimChange(sel, function (o) { o.locked = !d.locked; }, d.locked ? 'Đã mở khóa DIM.' : 'Đã khóa DIM – không kéo/sửa được cho tới khi mở khóa.');
       else if (act === 'mdadd') mdStart(false);
+      else if (act.indexOf('bhide:') === 0) bulkRun(sel, act.slice(6), 'hidden');
+      else if (act.indexOf('bdel:') === 0) bulkRun(sel, act.slice(5), 'deleted');
+      else if (act === 'brestore') bulkRestore(sel.key);
       else if (act === 'viewmenu') { S.ctxParts = []; showCtx(x, y, sel.key, null); }
     };
+  }
+  // ---- v2.19.0: XÓA / ẨN DIM HÀNG LOẠT ----
+  // Trái/phải theo CHUỖI DIM của hình (hệ toạ độ cục bộ của hình: chuỗi 'left' / 'right'; DIM thủ công: phía 'l' / 'r'),
+  // không theo vị trí trên màn hình – đoạn đã tách/dời đi chỗ khác vẫn thuộc chuỗi gốc. Chỉ xử lý hình chiếu sel.key.
+  // DIM tự động: lưu cờ theo CHUỖI page.dim_chain_off[key][chuỗi] = 'hidden'|'deleted' -> dựng lại / model đổi sinh đoạn
+  // mới vẫn ẩn. DIM thủ công: chỉ khi chọn rõ (ẩn: hidden + bulk; xóa: chuyển sang page.dim_trash để khôi phục được).
+  // DIM đang khóa giữ nguyên. Mọi thao tác qua snapshot() -> ↶ / ↷.
+  var CHAIN_VN = { right: 'bên phải', left: 'bên trái', top1: 'phía trên (chi tiết)', top2: 'phía trên (tổng)' };
+  function bulkTargets(sel, what) {
+    var k = sel.key, d0 = dimInfo(k, sel.id) || {}, chains = [], man = [], label;
+    if (what === 'chain') {
+      if (sel.origin === 'auto') { chains = [d0.chain]; label = 'chuỗi DIM ' + (CHAIN_VN[d0.chain] || d0.chain); }
+      else {
+        var m0 = mdFind(k, sel.id) || d0;
+        man = mdList(k).filter(function (m) { return m.axis === m0.axis && m.side === m0.side && Math.abs((+m.off || 0) - (+m0.off || 0)) < 0.01; });
+        label = 'chuỗi DIM thủ công đang chọn';
+      }
+    } else {
+      chains = [what]; label = 'DIM ' + CHAIN_VN[what];
+      man = mdList(k).filter(function (m) { return m.side === (what === 'right' ? 'r' : 'l'); });
+    }
+    var segs = dimsOf(k).filter(function (d) { return d.origin === 'auto' && chains.indexOf(d.chain) >= 0 && !d.hidden && !d.deleted; });
+    var locked = segs.filter(function (d) { return d.locked; }).length + man.filter(function (m) { return m.locked; }).length;
+    return { k: k, chains: chains, segs: segs.filter(function (d) { return !d.locked; }),
+      man: man.filter(function (m) { return !m.locked && !m.hidden; }), locked: locked, label: label };
+  }
+  function bulkRun(sel, what, mode) {
+    var t = bulkTargets(sel, what), manualPick = what === 'chain' && sel.origin === 'manual';
+    var tail = ' – ' + viewName(t.k) + (t.locked ? ' · ' + t.locked + ' DIM đang khóa giữ nguyên' : '');
+    if (!t.segs.length && !t.man.length) { msg('Không có ' + t.label + ' nào đang hiện để ' + (mode === 'hidden' ? 'ẩn' : 'xóa') + tail + '.', 'warn'); return; }
+    if (mode === 'hidden') { bulkApply(t, mode, manualPick); return; }
+    var nm = t.man.length;
+    dialog('Xóa ' + t.label + ' – ' + viewName(t.k),
+      '<p>Sẽ xóa <b>' + t.segs.length + '</b> đoạn DIM tự động' + (t.chains.length ? ' (' + t.label + ')' : '') + ' của <b>' + esc(viewName(t.k)) + '</b>.</p>' +
+      (nm ? '<div class="checks"><label><input id="bkMan" type="checkbox"' + (manualPick ? ' checked' : '') + '> Bao gồm ' + nm + ' DIM thủ công cùng phía</label></div>' : '') +
+      (t.locked ? '<p class="hint">' + t.locked + ' DIM đang khóa giữ nguyên.</p>' : '') +
+      '<p class="hint">DIM trên / dưới và DIM của hình khác không bị ảnh hưởng. Cập nhật bản vẽ không tạo lại. ↶ để hoàn tác, hoặc chuột phải DIM → Khôi phục các DIM đã ẩn / xóa hàng loạt.</p>',
+      [['Hủy'], ['Xóa', function () {
+        var withMan = !!($('bkMan') && $('bkMan').checked);
+        if (!t.segs.length && !withMan) { msg('Không xóa gì: chưa chọn bao gồm DIM thủ công.', 'warn'); return; }
+        bulkApply(t, mode, withMan);
+      }, 'gold']]);
+  }
+  function bulkApply(t, mode, withMan) {
+    snapshot(); var p = page(), k = t.k, tag = 'bk' + Date.now().toString(36), n = t.segs.length, nm = 0;
+    if (t.chains.length) {
+      p.dim_chain_off = p.dim_chain_off || {}; var co = p.dim_chain_off[k] = p.dim_chain_off[k] || {};
+      t.chains.forEach(function (c) { if (co[c] !== 'deleted') co[c] = mode; });
+    }
+    if (withMan && t.man.length) {
+      var ids = t.man.map(function (m) { return m.id; });
+      if (mode === 'hidden') mdList(k).forEach(function (m) { if (ids.indexOf(m.id) >= 0) { m.hidden = true; m.bulk = tag; nm++; } });
+      else {
+        p.dim_trash = p.dim_trash || {}; var tr = p.dim_trash[k] = p.dim_trash[k] || [];
+        p.manual_dims[k] = p.manual_dims[k].filter(function (m) { if (ids.indexOf(m.id) < 0) return true; m.bulk = tag; tr.push(m); nm++; return false; });
+        if (!p.manual_dims[k].length) delete p.manual_dims[k];
+      }
+    }
+    S.selDims = [];
+    changed(); requestRender(true); renderMd();
+    msg('Đã ' + (mode === 'hidden' ? 'ẩn ' : 'xóa ') + n + ' DIM tự động' + (nm ? ' + ' + nm + ' DIM thủ công' : '') + ' (' + t.label + ') – ' + viewName(k) +
+      (t.locked ? ' · ' + t.locked + ' DIM khóa giữ nguyên' : '') + '. ↶ để hoàn tác.', 'ok');
+  }
+  function bulkAny(k) {
+    var p = page(); if (!p) return false;
+    return !!((p.dim_chain_off && p.dim_chain_off[k] && Object.keys(p.dim_chain_off[k]).length) ||
+      (p.dim_trash && p.dim_trash[k] && p.dim_trash[k].length) || mdList(k).some(function (m) { return m.bulk; }));
+  }
+  // chain: chỉ khôi phục 1 chuỗi tự động; manualOnly: chỉ DIM thủ công; không truyền: mọi thứ ẩn/xóa hàng loạt của hình
+  function bulkRestore(k, chain, manualOnly) {
+    var p = page(); if (!p || !bulkAny(k)) { msg('Hình này không có DIM ẩn / xóa hàng loạt.', ''); return; }
+    snapshot(); var na = 0, nm = 0;
+    if (!manualOnly && p.dim_chain_off && p.dim_chain_off[k]) {
+      Object.keys(p.dim_chain_off[k]).forEach(function (c) {
+        if (chain && c !== chain) return;
+        na += dimsOf(k).filter(function (d) { return d.origin === 'auto' && d.chain === c && d.bulk; }).length; delete p.dim_chain_off[k][c];
+      });
+      if (!Object.keys(p.dim_chain_off[k]).length) delete p.dim_chain_off[k];
+    }
+    if (!chain) {
+      mdList(k).forEach(function (m) { if (m.bulk) { m.hidden = false; delete m.bulk; nm++; } });
+      if (p.dim_trash && p.dim_trash[k]) {
+        var back = p.dim_trash[k]; delete p.dim_trash[k];
+        if (back.length) { p.manual_dims = p.manual_dims || {}; p.manual_dims[k] = (p.manual_dims[k] || []).concat(back.map(function (m) { delete m.bulk; return m; })); nm += back.length; }
+      }
+    }
+    changed(); requestRender(true); renderMd();
+    msg('Đã khôi phục ' + na + ' DIM tự động' + (nm ? ' + ' + nm + ' DIM thủ công' : '') + ' ẩn/xóa hàng loạt – ' + viewName(k) + '. ↶ để hoàn tác.', 'ok');
   }
   // Gộp các DIM đã chọn (cùng phương, cùng phía) về 1 hàng thẳng: lấy vị trí của DIM chọn đầu tiên.
   function dimMerge() {
@@ -1923,7 +2035,7 @@
   // với thao tác kéo vừa rồi – ↶ đưa cả vùng khoanh lẫn DIM về như cũ).
   function detailGrow(info) {
     var p = page(), pt = info.page_patch; if (!p || !pt || !info.detail_grow) return;
-    ['details', 'manual_dims', 'dim_over', 'view_props'].forEach(function (f) { if (pt[f]) p[f] = JSON.parse(JSON.stringify(pt[f])); });
+    ['details', 'manual_dims', 'dim_over', 'view_props', 'dim_trash'].forEach(function (f) { if (pt[f]) p[f] = JSON.parse(JSON.stringify(pt[f])); });
     info.detail_grow.forEach(function (g) {
       var dx = g.shift[0], dy = g.shift[1];
       (S.selDims || []).forEach(function (x) {

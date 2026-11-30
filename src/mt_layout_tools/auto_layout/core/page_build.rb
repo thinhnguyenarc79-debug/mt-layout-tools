@@ -550,7 +550,8 @@ module MTDesign
             if @grown && !@grown.empty?
               info['detail_grow'] = @grown
               info['page_patch'] = { 'details' => @pg['details'], 'manual_dims' => @pg['manual_dims'] || {},
-                                     'dim_over' => @pg['dim_over'] || {}, 'view_props' => @pg['view_props'] || {} }
+                                     'dim_over' => @pg['dim_over'] || {}, 'view_props' => @pg['view_props'] || {},
+                                     'dim_trash' => @pg['dim_trash'] || {} }
             end
             info['view_keys'] = group.map { |v| v[:key] }
             info['sheet'] = idx

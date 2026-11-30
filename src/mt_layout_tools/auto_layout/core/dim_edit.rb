@@ -80,6 +80,23 @@ module MTDesign
           modified?(out) ? out : nil
         end
 
+        # v2.19.0: ẩn / xóa CẢ CHUỖI DIM tự động (hàng loạt): page['dim_chain_off'] = { view_key => { chuỗi => 'hidden'|'deleted' } }.
+        # Lưu theo chuỗi (không theo từng đoạn) nên dựng lại / model đổi sinh đoạn mới vẫn ẩn. Đoạn đang khóa không bị ảnh hưởng.
+        CHAINS = %w[top1 top2 left right].freeze
+        CHAIN_MODES = %w[hidden deleted].freeze
+
+        def clean_chain_off(raw)
+          return {} unless raw.is_a?(Hash)
+
+          raw.first(200).each_with_object({}) do |(k, m), h|
+            next unless k.to_s =~ VIEW_KEY && m.is_a?(Hash)
+
+            c = m.select { |ch, mode| CHAINS.include?(ch.to_s) && CHAIN_MODES.include?(mode.to_s) }
+                 .map { |ch, mode| [ch.to_s, mode.to_s] }.to_h
+            h[k.to_s] = c unless c.empty?
+          end
+        end
+
         def clean(raw)
           return {} unless raw.is_a?(Hash)
 

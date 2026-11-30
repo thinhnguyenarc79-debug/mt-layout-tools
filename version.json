@@ -1,7 +1,7 @@
 {
-  "version": "2.18.2",
+  "version": "2.19.0",
   "rbz_url": "https://raw.githubusercontent.com/thinhnguyenarc79-debug/mt-layout-tools/main/dist/mt_layout_tools.rbz",
   "rbz_path": "dist/mt_layout_tools.rbz",
-  "sha256": "72a70db7da8a20d28a9fef568f741590fcbe45723be4cf300589a24c7a65ab5a",
-  "notes": "v2.18.2: Kéo DIM ra ngoài vùng hình không còn báo đỏ sai; vùng khoanh chi tiết tự nới theo điểm bám DIM; vùng hình (khung chọn, kiểm tra chồng) gồm cả DIM kéo ra xa."
+  "sha256": "b4ca2658e6c353981536b797810444ad52b4244ccaceece19f6f93bc264fa211",
+  "notes": "v2.19.0: Xóa / ẩn DIM hàng loạt trong menu chuột phải DIM (bên phải, bên trái, chuỗi đang chọn, khôi phục)."
 }

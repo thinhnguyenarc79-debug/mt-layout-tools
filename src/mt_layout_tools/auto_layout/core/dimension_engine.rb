@@ -121,6 +121,7 @@ module MTDesign
           @txt_off = opts['dimtext'] || {}
           @txt_key = view[:key].to_s
           over = opts['dim_over'] || {}
+          @chain_off = opts['chain_off'] || {}
           vw = w / s
           chains = []
           if xs.length > 2
@@ -146,6 +147,10 @@ module MTDesign
             if o['a'] && o['b'] && !o['deleted']
               chain = id.split(':').first
               side = CHAIN_SIDE[chain] || 'top'
+              if (bo = bulk_over(chain, o))
+                segs << seg_info(view, id, chain, side, o['a'], o['b'], bo, rnd, nil, 0, nil, o)
+                next
+              end
               segs << custom_seg(cv, view, s, ox, oy, id, chain, side, o['a'], o['b'], o, nil, rnd)
             elsif DimEdit.modified?(o)
               orphans << id
@@ -193,7 +198,9 @@ module MTDesign
             id = seg_id(chain, lo, hi)
             o = over[id].is_a?(Hash) ? over[id] : {}
             a, b = anchors(view, side, lo, hi)
-            if o['hidden'] || o['deleted']
+            if (bo = bulk_over(chain, o))
+              out << seg_info(view, id, chain, side, o['a'] || a, o['b'] || b, bo, rnd, nil, dist_of(side, pos, ox, oy, vw), nil, o)
+            elsif o['hidden'] || o['deleted']
               out << seg_info(view, id, chain, side, o['a'] || a, o['b'] || b, o, rnd, nil, dist_of(side, pos, ox, oy, vw))
             elsif o['a'] || o.key?('off')
               out << custom_seg(cv, view, s, ox, oy, id, chain, side, o['a'] || a, o['b'] || b, o,
@@ -255,8 +262,17 @@ module MTDesign
         end
 
         # Đối tượng DIM gửi giao diện (đủ trường theo yêu cầu, cùng khuôn với DIM thủ công).
-        def seg_info(view, id, chain, side, a, b, o, rnd, geo, dist, d = nil)
+        # Chuỗi bị ẩn/xóa hàng loạt -> chỉnh sửa hiệu lực của đoạn (đoạn đang KHÓA giữ nguyên, không bị ẩn/xóa).
+        def bulk_over(chain, o)
+          mode = (@chain_off || {})[chain]
+          return nil if !mode || o['locked']
+
+          o.merge(mode => true)
+        end
+
+        def seg_info(view, id, chain, side, a, b, o, rnd, geo, dist, d = nil, own = nil)
           axis = side == 'top' ? 'h' : 'v'
+          own ||= o # chỉnh sửa riêng của đoạn (khác o khi chuỗi bị ẩn/xóa hàng loạt)
           val = ManualDim.value('a' => a, 'b' => b, 'axis' => axis)
           {
             'id' => id, 'view' => view[:key].to_s, 'origin' => 'auto', 'chain' => chain, 'side' => side,
@@ -265,7 +281,8 @@ module MTDesign
             'text_override' => o['text'], 'tdx' => o['tdx'], 'tdy' => o['tdy'], 'size' => o['size'], 'bold' => o['bold'] == true,
             'off' => dist.to_f.round(2), 'detached' => o.key?('off'), 'custom_anchor' => !o['a'].nil?,
             'hidden' => o['hidden'] == true, 'deleted' => o['deleted'] == true, 'locked' => o['locked'] == true,
-            'user_modified' => DimEdit.modified?(o), 'status' => d ? d['status'] : 'ok',
+            'user_modified' => DimEdit.modified?(own), 'status' => d ? d['status'] : 'ok',
+            'bulk' => (o.equal?(own) ? nil : (@chain_off || {})[chain]),
             'ra' => d ? d['ra'] : nil, 'rb' => d ? d['rb'] : nil, 'geo' => round_geo(geo)
           }
         end

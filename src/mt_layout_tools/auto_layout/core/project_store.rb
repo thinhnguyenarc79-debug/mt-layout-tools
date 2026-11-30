@@ -120,6 +120,8 @@ module MTDesign
             'manual_dims' => ManualDim.clean(pg['manual_dims']),
             # chỉnh sửa DIM tự động từng đoạn + chữ tên hình (v2.15) – lưu riêng, áp lại sau mỗi lần dựng
             'dim_over' => DimEdit.clean(pg['dim_over']),
+            'dim_chain_off' => DimEdit.clean_chain_off(pg['dim_chain_off']), # ẩn/xóa chuỗi DIM hàng loạt (v2.19)
+            'dim_trash' => ManualDim.clean(pg['dim_trash']), # DIM thủ công xóa hàng loạt – khôi phục được (v2.19)
             'captions' => DimEdit.clean_captions(pg['captions']),
             'legend' => Legend.clean(pg['legend']), # bảng chú thích vật liệu (chỉ chú giải 2D)
             'offsets' => offs.each_with_object({}) do |(k, v), h|
@@ -156,6 +158,7 @@ module MTDesign
               # và phân loại bộ phận gán tay (roles) – không ghi đè dữ liệu người dùng khi triển khai lại
               base = base.merge('view_props' => keep, 'door_symbols' => old['door_symbols'] || {}, 'roles' => old['roles'] || {},
                                 'manual_dims' => old['manual_dims'] || {}, 'dim_over' => old['dim_over'] || {},
+                                'dim_chain_off' => old['dim_chain_off'] || {}, 'dim_trash' => old['dim_trash'] || {},
                                 'captions' => old['captions'] || {}, 'legend' => old['legend'] || {}, 'legend_hidden' => old['legend_hidden'] == true, 'dimoff' => old['dimoff'] || {}, 'dimtext' => old['dimtext'] || {},
                                 'offsets' => (old['offsets'] || {}).select { |k, _| keep[k] && keep[k]['position_locked'] })
               fresh = clean_page(base.merge('id' => old['id'], 'sheet_no' => old['sheet_no']))
