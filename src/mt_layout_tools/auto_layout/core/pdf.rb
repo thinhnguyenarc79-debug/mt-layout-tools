@@ -116,13 +116,21 @@ module MTDesign
         kids = contents.map do |content|
           drawing = doc.stream(content)
           doc.append("<< /Type /Page /Parent #{pages_id} 0 R /MediaBox [0 0 #{xy(page)}] /Contents #{drawing} 0 R " \
-            "/Resources << /Font << /F1 #{resource} 0 R >> >> >>")
+            "/Resources << /Font << /F1 #{resource} 0 R >>#{ext_gstate(content)} >> >>")
         end
         pages = doc.append("<< /Type /Pages /Kids [#{kids.map { |k| "#{k} 0 R" }.join(' ')}] /Count #{kids.length} >>")
         raise 'PDF: sai số đối tượng' unless pages == pages_id
 
         doc.append("<< /Type /Catalog /Pages #{pages} 0 R >>")
         doc.render
+      end
+
+      # v2.20: trạng thái đồ hoạ cho mảng tô trong suốt (Canvas.gs): chỉ khai báo các mức alpha trang có dùng.
+      def ext_gstate(content)
+        ids = content.to_s.scan(%r{/GA(\d+) gs}).flatten.uniq
+        return '' if ids.empty?
+
+        ' /ExtGState << ' + ids.map { |i| "/GA#{i} << /Type /ExtGState /ca #{number(i.to_i / 255.0)} /CA #{number(i.to_i / 255.0)} >>" }.join(' ') + ' >>'
       end
 
       def cmap(unique)

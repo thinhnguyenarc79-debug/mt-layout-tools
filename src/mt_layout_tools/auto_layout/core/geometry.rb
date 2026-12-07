@@ -262,6 +262,34 @@ module MTDesign
             @hlines = []
             @level = 1
             @busy = 0.0 # thời gian xử lý thực (không tính lúc nhường SketchUp)
+            # v2.20 vật liệu trong suốt: hướng tới người xem (chọn VL mặt trước/sau), nét thấy khi coi kính là đặc
+            @g = HiddenFill.viewer_dir(@fn)
+            @clear_any = false
+            @dlines = []
+          end
+
+          # Vật liệu thấy được của 1 tam giác [a, b, c, mkey, VL mặt trước, VL mặt sau]: mặt trước quay về người xem
+          # -> VL mặt trước, ngược lại VL mặt sau (đã gồm kế thừa Group/Component). Dữ liệu cũ (4 phần tử) -> mkey.
+          def vis_key(tr, n = nil)
+            return tr[3] unless tr[4] || tr[5]
+
+            unless n
+              a, b, c = tr
+              ux = b[0] - a[0]
+              uy = b[1] - a[1]
+              uz = b[2] - a[2]
+              vx = c[0] - a[0]
+              vy = c[1] - a[1]
+              vz = c[2] - a[2]
+              n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
+            end
+            front = n[0] * @g[0] + n[1] * @g[1] + n[2] * @g[2] >= 0
+            (front ? tr[4] : tr[5]) || tr[3]
+          end
+
+          def clear_key?(k)
+            m = k && @cap.materials[k]
+            m && m['alpha'] ? true : false
           end
 
           def now
@@ -316,7 +344,10 @@ module MTDesign
 
               xs = [a[0], b[0], c[0]]
               ys = [a[1], b[1], c[1]]
-              @tris << [[a, b, c], area, [xs.min, xs.max, ys.min, ys.max], [a[2], b[2], c[2]].max, tr[3], tr]
+              k = vis_key(tr)
+              cl = clear_key?(k) # mặt trong suốt (Material#alpha < 1): không che nét phía sau
+              @clear_any = true if cl
+              @tris << [[a, b, c], area, [xs.min, xs.max, ys.min, ys.max], [a[2], b[2], c[2]].max, k, tr, cl]
             end
             @phase = :edges
             @i = 0
@@ -398,9 +429,11 @@ module MTDesign
 
               seg = @segs[@seg_i]
               if @level == 3
-                @lines << [[seg[0][0] - @l, seg[0][1] - @t], [seg[1][0] - @l, seg[1][1] - @t]]
+                ln = [[seg[0][0] - @l, seg[0][1] - @t], [seg[1][0] - @l, seg[1][1] - @t]]
+                @lines << ln
+                @dlines << ln if @clear_any
               else
-                @cur ||= { cands: Geometry.candidates(seg, @tris, @grid, @stamp, @seg_i), ci: 0, hidden: [] }
+                @cur ||= { cands: Geometry.candidates(seg, @tris, @grid, @stamp, @seg_i), ci: 0, hidden: [], glass: [] }
                 cands = @cur[:cands]
                 while @cur[:ci] < cands.length
                   return false if (@cur[:ci] % 256).zero? && @cur[:ci].positive? && job.time_up?
@@ -408,10 +441,18 @@ module MTDesign
                   tr = @tris[cands[@cur[:ci]]]
                   @cur[:ci] += 1
                   iv = Geometry.hidden_interval(seg, tr[0], tr[1])
-                  @cur[:hidden] << iv if iv
+                  next unless iv
+
+                  # mặt trong suốt không che nét: cấu kiện sau cánh kính vẫn thấy (như SketchUp)
+                  tr[6] ? @cur[:glass] << iv : @cur[:hidden] << iv
                 end
-                Geometry.merge_visible(seg, @cur[:hidden]).each do |p, q|
-                  @lines << [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]]
+                vis = Geometry.merge_visible(seg, @cur[:hidden]).map do |p, q|
+                  [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]]
+                end
+                @lines.concat(vis)
+                if @clear_any
+                  # nét thấy khi coi kính là đặc – chỉ để tính mốc DIM (không DIM cấu kiện chỉ vì nhìn xuyên kính)
+                  @dlines.concat(@cur[:glass].empty? ? vis : Geometry.merge_visible(seg, @cur[:hidden] + @cur[:glass]).map { |p, q| [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]] })
                 end
                 if @key == 'iso' # nét khuất (tùy chọn hiển thị) – phần bù của nét thấy
                   Geometry.merge_hidden(seg, @cur[:hidden]).each do |p, q|
@@ -475,10 +516,18 @@ module MTDesign
 
           def add_fill(pts, mkey)
             mats = @cap.materials
-            color = mkey && mats[mkey] ? mats[mkey]['color'] : DEFAULT_COLOR
+            m = mkey && mats[mkey]
+            color = m ? m['color'] : DEFAULT_COLOR
             if @key == 'iso'
               gray = Geometry.shaded('#FFFFFF', pts)
               color = Geometry.shaded(color, pts)
+            end
+            if m && (a = m['alpha'])
+              # v2.20: màu + độ trong suốt THẬT của vật liệu (#RRGGBBAA). Mảnh tô đã theo thứ tự sau -> trước (BSP)
+              # nên trộn alpha đúng: mặt phía sau kính vẫn hiện, không làm nhạt màu kính để giả lập.
+              aa = format('%02X', (a * 255).round.clamp(0, 255))
+              color += aa
+              gray += aa if gray
             end
             @fills << [pts.map { |pt| [pt[0] - @l, pt[1] - @t] }, color, gray]
           end
@@ -495,7 +544,7 @@ module MTDesign
               pts = pl[0].map { |p| @fn.call(p) }
               a = 0.0
               pts.each_with_index { |p, k| q = pts[(k + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1] }
-              add_fill(pts, pl[1]) if a.abs > 2.0e-4 # mặt nhìn nghiêng 90° (chỉ còn là 1 nét) bỏ qua
+              add_fill(pts, pl[5] ? vis_key(pl[5], pl[2]) : pl[1]) if a.abs > 2.0e-4 # mặt nhìn nghiêng 90° (chỉ còn là 1 nét) bỏ qua
             end
             unless done
               job.progress("#{@title}: tô màu (#{@fills.length} mảnh)", 97)
@@ -522,8 +571,9 @@ module MTDesign
             stats = { 'tris' => @tris.length, 'edges_in' => @cap.edges.length, 'edges' => @segs.length,
                       'level' => @level, 'lines' => @lines.length, 'seconds' => @busy.round(2) }
             @result = { key: @key, name: @title, lines: @lines, fills: @fills, hlines: @hlines, w: @w, h: @h, dims: @key != 'iso',
+                        dim_lines: (@clear_any ? @dlines : nil),
                         level: @level, notes: @notes, stats: stats, origin: [@l, @t], fn: @fn }
-            @tris = @src = @stamp = @grid = @tree = @walker = nil # giải phóng bộ nhớ
+            @tris = @src = @stamp = @grid = @tree = @walker = @dlines = nil # giải phóng bộ nhớ
             @phase = :done
             true
           end

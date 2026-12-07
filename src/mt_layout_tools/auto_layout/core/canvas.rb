@@ -66,12 +66,32 @@ module MTDesign
         end
 
         def poly(points, color)
+          hex, al = Canvas.rgba(color)
           if @fmt == :svg
-            @out << %(<path d="M#{points.map { |p| "#{n(p[0])} #{n(p[1])}" }.join('L')}Z" fill="#{color}" stroke="#{color}" stroke-width="0.08"/>)
+            d = "M#{points.map { |p| "#{n(p[0])} #{n(p[1])}" }.join('L')}Z"
+            @out << (al ? %(<path d="#{d}" fill="#{hex}" fill-opacity="#{al}" stroke="none"/>) : %(<path d="#{d}" fill="#{hex}" stroke="#{hex}" stroke-width="0.08"/>))
           else
             path = "#{xy(points[0])} m " + points[1..-1].map { |p| "#{xy(p)} l" }.join(' ') + ' h'
-            @out << "#{rgb(color)} rg #{rgb(color)} RG #{Pdf.number(0.08 * K)} w #{path} B"
+            @out << (al ? "q #{Canvas.gs(al)} gs #{rgb(hex)} rg #{path} f Q" : "#{rgb(hex)} rg #{rgb(hex)} RG #{Pdf.number(0.08 * K)} w #{path} B")
           end
+        end
+
+        # v2.20: màu mảng tô có thể kèm độ trong suốt dạng #RRGGBBAA (vật liệu Material#alpha < 1).
+        # Trả [#RRGGBB, alpha 0..1 (chuỗi gọn) | nil nếu đặc]. Mảng trong suốt vẽ KHÔNG viền (viền chồng lên nền
+        # trong suốt sẽ thành đường đậm giả) – SVG fill-opacity, PDF ExtGState /ca.
+        def self.rgba(color)
+          c = color.to_s
+          return [c, nil] unless c.length == 9 && c.start_with?('#')
+
+          a = c[7, 2].to_i(16)
+          return [c[0, 7], nil] if a >= 255
+
+          [c[0, 7], format('%.3f', a / 255.0).sub(/0+\z/, '').sub(/\.\z/, '')]
+        end
+
+        # Tên trạng thái đồ hoạ PDF cho alpha (1/255 bậc): /GA<0..254>. Pdf.pdf_pages khai báo đúng các tên đã dùng.
+        def self.gs(al)
+          "/GA#{(al.to_f * 255).round.clamp(0, 254)}"
         end
 
         # Nhiều đa giác CÙNG MÀU liền nhau trong thứ tự vẽ -> 1 phần tử (v2.16). Kết quả hiển thị y hệt vẽ từng cái:
@@ -80,14 +100,17 @@ module MTDesign
         def polys(list, color)
           return if list.empty?
 
-          list.each_slice(1500) do |chunk|
+          hex, al = Canvas.rgba(color)
+          # mảng trong suốt: mỗi đa giác 1 path (gộp nonzero sẽ mất phần chồng nhiều lớp kính)
+          groups = al ? list.map { |pts| [pts] } : list.each_slice(1500).to_a
+          groups.each do |chunk|
             rings = chunk.map { |pts| Canvas.ccw(pts) }
             if @fmt == :svg
               d = rings.map { |pts| "M#{pts.map { |p| "#{n(p[0])} #{n(p[1])}" }.join('L')}Z" }.join
-              @out << %(<path d="#{d}" fill="#{color}" stroke="#{color}" stroke-width="0.08"/>)
+              @out << (al ? %(<path d="#{d}" fill="#{hex}" fill-opacity="#{al}" stroke="none"/>) : %(<path d="#{d}" fill="#{hex}" stroke="#{hex}" stroke-width="0.08"/>))
             else
               path = rings.map { |pts| "#{xy(pts[0])} m " + pts[1..-1].map { |p| "#{xy(p)} l" }.join(' ') + ' h' }.join(' ')
-              @out << "#{rgb(color)} rg #{rgb(color)} RG #{Pdf.number(0.08 * K)} w #{path} B"
+              @out << (al ? "q #{Canvas.gs(al)} gs #{rgb(hex)} rg #{path} f Q" : "#{rgb(hex)} rg #{rgb(hex)} RG #{Pdf.number(0.08 * K)} w #{path} B")
             end
           end
         end
@@ -104,14 +127,15 @@ module MTDesign
           flush = lambda do
             next if run.empty?
 
-            run.each_slice(1500) do |chunk|
+            hex, al = rgba(col)
+            (al ? run.map { |pts| [pts] } : run.each_slice(1500)).each do |chunk|
               if fmt == :svg
                 d = chunk.map { |pts| 'M' + ccw(pts).map { |p| "#{f2(p[0])} #{f2(p[1])}" }.join('L') + 'Z' }.join
-                body << %(<path d="#{d}" fill="#{col}" stroke="#{col}" stroke-width="#{f2(sw)}"/>)
+                body << (al ? %(<path d="#{d}" fill="#{hex}" fill-opacity="#{al}" stroke="none"/>) : %(<path d="#{d}" fill="#{hex}" stroke="#{hex}" stroke-width="#{f2(sw)}"/>))
               else
-                c = Pdf.rgb(col).map { |x| x.round(4) }.join(' ')
+                c = Pdf.rgb(hex).map { |x| x.round(4) }.join(' ')
                 path = chunk.map { |pts| q = ccw(pts); "#{f2(q[0][0])} #{f2(q[0][1])} m " + q[1..-1].map { |p| "#{f2(p[0])} #{f2(p[1])} l" }.join(' ') + ' h' }.join(' ')
-                body << "#{c} rg #{c} RG #{f2(sw)} w #{path} B"
+                body << (al ? "q #{gs(al)} gs #{c} rg #{path} f Q" : "#{c} rg #{c} RG #{f2(sw)} w #{path} B")
               end
             end
             run = []

@@ -109,15 +109,18 @@ module MTDesign
 
           sh = ->(p) { [p[0] - r[0], p[1] - r[1]] }
           lines = v[:lines].filter_map { |p, q| (s = DetailEngine.clip_seg(p, q, r)) && s.map(&sh) }
+          dlines = v[:dim_lines] && v[:dim_lines].filter_map { |p, q| (s = DetailEngine.clip_seg(p, q, r)) && s.map(&sh) }
           segs = v[:cut][:segs].filter_map { |p, q| (s = DetailEngine.clip_seg(p, q, r)) && s.map(&sh) }
           loops = []
           mats = []
+          clear = []
           v[:cut][:loops].each_with_index do |lp, i|
             c = clip_poly(lp, r)
             next if c.length < 3
 
             loops << c.map(&sh)
             mats << (v[:cut][:loop_mats] || [])[i]
+            clear << (v[:cut][:loop_clear] || [])[i]
           end
           fills = Array(v[:fills]).filter_map do |pts, color, gray|
             c = clip_poly(pts, r)
@@ -125,8 +128,8 @@ module MTDesign
           end
           {
             key: "det:#{det['n']}", name: DetailEngine.label(det), w: r[2] - r[0], h: r[3] - r[1], dims: true, level: v[:level],
-            lines: lines, fills: fills, notes: [], stats: { 'cut_segments' => segs.length }, fixed_scale: det['scale'],
-            cut: { segs: segs, loops: loops, loop_mats: mats }, frame: true, construction: true,
+            lines: lines, dim_lines: dlines, fills: fills, notes: [], stats: { 'cut_segments' => segs.length }, fixed_scale: det['scale'],
+            cut: { segs: segs, loops: loops, loop_mats: mats, loop_clear: clear }, frame: true, construction: true,
             mat_labels: det['labels'] == false ? [] : mat_labels(loops, mats), section: v[:section], dim_mode: :section
           }
         end

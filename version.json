@@ -1,7 +1,7 @@
 {
-  "version": "2.19.0",
+  "version": "2.20.0",
   "rbz_url": "https://raw.githubusercontent.com/thinhnguyenarc79-debug/mt-layout-tools/main/dist/mt_layout_tools.rbz",
   "rbz_path": "dist/mt_layout_tools.rbz",
-  "sha256": "b4ca2658e6c353981536b797810444ad52b4244ccaceece19f6f93bc264fa211",
-  "notes": "v2.19.0: Xóa / ẩn DIM hàng loạt trong menu chuột phải DIM (bên phải, bên trái, chuỗi đang chọn, khôi phục)."
+  "sha256": "20fe1c170785366b7fc8602fbda3e7f2a83616087119d538a2a165c4112891cd",
+  "notes": "v2.20.0 (thử nghiệm): vật liệu kính trong suốt thật theo Material#alpha – thấy cấu kiện sau cánh kính trên mọi hình chiếu và PDF."
 }

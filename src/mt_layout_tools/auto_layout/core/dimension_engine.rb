@@ -63,8 +63,10 @@ module MTDesign
                 xs, ys = view[:part_breaks]
                 [merge([0.0, view[:w]] + xs, view[:w], gap), merge([0.0, view[:h]] + ys, view[:h], gap)]
               else
-                [breaks(view[:lines], 0, view[:w], [view[:h] * 0.3, 150.0].min, gap),
-                 breaks(view[:lines], 1, view[:h], [view[:w] * 0.3, 150.0].min, gap)]
+                # v2.20: mốc DIM từ nét thấy khi coi kính là ĐẶC (dim_lines) – cấu kiện chỉ thấy qua kính không sinh DIM mới
+                ln = view[:dim_lines] || view[:lines]
+                [breaks(ln, 0, view[:w], [view[:h] * 0.3, 150.0].min, gap),
+                 breaks(ln, 1, view[:h], [view[:w] * 0.3, 150.0].min, gap)]
               end
             else [[0.0, view[:w].to_f], [0.0, view[:h].to_f]]
             end

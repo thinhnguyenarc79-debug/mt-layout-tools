@@ -592,7 +592,7 @@ module MTDesign
 
           loops = v[:cut][:loops].map { |lp| lp.map(&tf) }
           pen ||= {}
-          SectionEngine.hatch_by_material(loops, v[:cut][:loop_mats]).each { |a, b| cv.line(a, b, pen['hatch'] || 0.13, HATCH) }
+          SectionEngine.hatch_by_material(loops, v[:cut][:loop_mats], v[:cut][:loop_clear]).each { |a, b| cv.line(a, b, pen['hatch'] || 0.13, HATCH) }
           chain(v[:cut][:segs].map { |a, b| [tf.call(a), tf.call(b)] }).each { |pl| cv.polyline(pl, pen['cut'] || 0.5, INK) }
         end
 

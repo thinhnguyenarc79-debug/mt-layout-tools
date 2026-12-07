@@ -33,8 +33,24 @@ module MTDesign
           unless @materials[key]
             c = mat.color
             @materials[key] = { 'name' => key, 'color' => format('#%02X%02X%02X', c.red, c.green, c.blue) }
+            # v2.20: độ trong suốt THẬT của vật liệu (Material#alpha, 0 = trong hẳn, 1 = đặc) – chỉ đọc, không sửa vật liệu.
+            # Không đoán kính theo tên: vật liệu tên "Kính" nhưng alpha = 1 vẫn tô đặc; vật liệu bất kỳ alpha < 1 thì trong.
+            a = material_alpha(mat)
+            @materials[key]['alpha'] = a if a < OPAQUE
           end
           key
+        end
+
+        OPAQUE = 0.999 unless defined?(OPAQUE)
+
+        def material_alpha(mat)
+          return 1.0 unless mat.respond_to?(:alpha)
+
+          a = mat.alpha.to_f
+          return 1.0 if a.nan? || a >= OPAQUE
+          return 1.0 if mat.respond_to?(:use_alpha?) && !mat.use_alpha? && a >= OPAQUE
+
+          [[a, 0.0].max, 1.0].min.round(3)
         end
 
         def tag_of(e)
@@ -102,14 +118,25 @@ module MTDesign
               @ex.part(data, @ex.tag_of(e))[:edges] << [a.x.to_f, a.y.to_f, a.z.to_f, b.x.to_f, b.y.to_f, b.z.to_f]
               data.edges += 1
             when Sketchup::Face
-              mkey = @ex.material_key(e.material || e.back_material)
+              # mkey: vật liệu dùng chung như trước (mặt trước, không có thì mặt sau) – bảng vật liệu, nhận diện, hatch.
+              # v2.20: giữ riêng vật liệu MẶT TRƯỚC / MẶT SAU; hình chiếu chọn theo mặt nào quay về người xem.
+              fk = @ex.material_key(e.material)
+              bk = @ex.material_key(e.back_material)
+              mkey = fk || bk
               mesh = e.mesh(0)
               pts = mesh.points.map { |p| [p.x.to_f, p.y.to_f, p.z.to_f] }
+              nv = e.respond_to?(:normal) && e.normal
+              nrm = nv ? [nv.x.to_f, nv.y.to_f, nv.z.to_f] : nil
               list = @ex.part(data, @ex.tag_of(e))[:tris]
               mesh.polygons.each do |poly|
                 idx = poly.map { |k| k.abs - 1 }
                 (1...idx.length - 1).each do |k|
-                  list << [*pts[idx[0]], *pts[idx[k]], *pts[idx[k + 1]], mkey]
+                  a = pts[idx[0]]
+                  b = pts[idx[k]]
+                  c = pts[idx[k + 1]]
+                  # tam giác luôn quay ngược chiều kim đồng hồ quanh pháp tuyến MẶT TRƯỚC (để biết mặt nào đang nhìn thấy)
+                  b, c = c, b if nrm && Extractor.facing(a, b, c, nrm).negative?
+                  list << [*a, *b, *c, mkey, fk, bk]
                   data.tris += 1
                 end
               end
@@ -334,6 +361,7 @@ module MTDesign
 
           def expand(job)
             m = @m
+            mirror = @ex.mirrored?(m)
             while @pi < @parts.length
               pt = @parts[@pi]
               edges = pt[:edges]
@@ -359,8 +387,18 @@ module MTDesign
 
                 tr = tris[@ti]
                 @ti += 1
-                @cap.triangles << [@ex.apply(m, tr[0], tr[1], tr[2]), @ex.apply(m, tr[3], tr[4], tr[5]),
-                                   @ex.apply(m, tr[6], tr[7], tr[8]), tr[9] || @inherit]
+                pa = @ex.apply(m, tr[0], tr[1], tr[2])
+                pb = @ex.apply(m, tr[3], tr[4], tr[5])
+                pc = @ex.apply(m, tr[6], tr[7], tr[8])
+                pb, pc = pc, pb if mirror
+                if tr.length > 10
+                  # vật liệu thấy được từng mặt: của chính mặt đó -> kế thừa Group/Component (lồng nhau) -> mặt kia
+                  fr = tr[10] || @inherit || tr[11]
+                  bk = tr[11] || @inherit || tr[10]
+                  @cap.triangles << [pa, pb, pc, tr[9] || @inherit, fr, bk]
+                else
+                  @cap.triangles << [pa, pb, pc, tr[9] || @inherit]
+                end
                 @cap.tri_part << @part
                 @part_mats[@part][tr[9] || @inherit] += 1 if @part
               end
@@ -413,6 +451,23 @@ module MTDesign
             @phase = :done
             true
           end
+        end
+
+        # dấu của (b-a)x(c-a) . n
+        def self.facing(a, b, c, n)
+          ux = b[0] - a[0]
+          uy = b[1] - a[1]
+          uz = b[2] - a[2]
+          vx = c[0] - a[0]
+          vy = c[1] - a[1]
+          vz = c[2] - a[2]
+          (uy * vz - uz * vy) * n[0] + (uz * vx - ux * vz) * n[1] + (ux * vy - uy * vx) * n[2]
+        end
+
+        # ma trận 3x4 có lật (mirror / scale âm) -> đảo thứ tự điểm tam giác để giữ chiều mặt trước
+        def mirrored?(m)
+          d = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
+          d.negative?
         end
 
         def apply(m, x, y, z)
