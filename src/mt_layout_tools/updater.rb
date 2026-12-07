@@ -16,40 +16,12 @@ module MTDesign
       MANIFEST    = "#{RAW_BASE}/version.json".freeze
       PREF_KEY    = 'MTDesign_LayoutTools'.freeze
       CHECK_EVERY = 24 * 60 * 60 # giây
-      # v2.20: kênh THỬ NGHIỆM – nhánh riêng 'beta' trong cùng kho (cùng tên file version.json / dist/*.rbz).
-      # Mặc định mọi máy ở kênh chính (main); chỉ máy bật kênh thử nghiệm mới nhận bản chưa phát hành.
-      BETA_BRANCH = 'beta'.freeze
       KEEP_BACKUPS = 3
 
       @busy = false
       @request = nil # giữ tham chiếu để request không bị GC giữa chừng
 
       class << self
-        def channel
-          Sketchup.read_default(PREF_KEY, 'channel', 'main').to_s == 'beta' ? 'beta' : 'main'
-        end
-
-        def branch
-          channel == 'beta' ? BETA_BRANCH : BRANCH
-        end
-
-        # Bật/tắt kênh thử nghiệm (hỏi xác nhận). Tắt -> lần Cập nhật sau chỉ nhận bản chính thức.
-        def toggle_channel
-          if channel == 'beta'
-            Sketchup.write_default(PREF_KEY, 'channel', 'main')
-            UI.messagebox("Đã về KÊNH CHÍNH THỨC.\nBấm Cập nhật để nhận bản chính thức mới nhất " \
-                          '(nếu bản đang dùng là bản thử, có thể dùng "Khôi phục bản trước" để về bản cũ).')
-          else
-            msg = "Bật KÊNH THỬ NGHIỆM?\n\nNút Cập nhật sẽ nhận các bản đang thử, CHƯA phát hành chính thức.\n" \
-                  'Trước mỗi lần cài, bản đang dùng được sao lưu và có thể khôi phục.'
-            return unless UI.messagebox(msg, MB_YESNO) == IDYES
-
-            Sketchup.write_default(PREF_KEY, 'channel', 'beta')
-            UI.messagebox('Đã bật kênh thử nghiệm. Bấm Cập nhật để nhận bản thử mới nhất.')
-          end
-          panel_refresh
-        end
-
         # ---- sao lưu / khôi phục ----
         def backup_root
           base = ENV['APPDATA'].to_s.empty? ? Dir.home : ENV['APPDATA']
@@ -84,14 +56,23 @@ module MTDesign
           end.sort_by { |b| -b[:time] }
         end
 
-        # Khôi phục 1 bản đã sao lưu (chọn trong danh sách). Bản đang dùng cũng được sao lưu trước.
+        # Gói chính thức của bản trước đóng kèm trong plugin (previous/mt_layout_tools_<bản>.rbz) – để về được bản
+        # 2.19.0 dù bản đó chưa có chức năng sao lưu khi cập nhật lên 2.20.0.
+        def bundled
+          Dir.glob(File.join(plugin_dir, 'previous', 'mt_layout_tools_*.rbz')).filter_map do |f|
+            v = File.basename(f)[/mt_layout_tools_(.+)\.rbz\z/, 1]
+            v && { rbz: f, version: v, time: File.mtime(f).to_i }
+          end
+        end
+
+        # Khôi phục 1 bản đã sao lưu hoặc gói bản trước đi kèm (chọn trong danh sách). Bản đang dùng được sao lưu trước.
         def restore
-          bs = list_backups.reject { |b| b[:version] == VERSION }
+          bs = (list_backups + bundled).reject { |b| b[:version] == VERSION }.uniq { |b| [b[:version], b[:rbz] ? 1 : 0] }
           if bs.empty?
             UI.messagebox('Chưa có bản sao lưu nào khác bản đang dùng.')
             return
           end
-          labels = bs.map { |b| "#{b[:version]} (#{Time.at(b[:time]).strftime('%d/%m/%Y %H:%M')})" }
+          labels = bs.map { |b| b[:rbz] ? "#{b[:version]} (gói chính thức đi kèm)" : "#{b[:version]} (sao lưu #{Time.at(b[:time]).strftime('%d/%m/%Y %H:%M')})" }
           r = UI.inputbox(['Khôi phục về bản'], [labels[0]], [labels.join('|')], 'MT Layout Tools – Khôi phục bản trước')
           return unless r
 
@@ -99,14 +80,26 @@ module MTDesign
           return unless UI.messagebox("Khôi phục về #{b[:version]}? (bản #{VERSION} đang dùng sẽ được sao lưu)", MB_YESNO) == IDYES
 
           backup_current
+          if b[:rbz]
+            tmp = File.join(Dir.tmpdir, File.basename(b[:rbz]))
+            FileUtils.cp(b[:rbz], tmp)
+            begin
+              Sketchup.install_from_archive(tmp, false)
+            rescue ArgumentError
+              Sketchup.install_from_archive(tmp)
+            end
+            File.delete(tmp) rescue nil
+            Sketchup.write_default(PREF_KEY, 'skip_version', VERSION)
+            UI.messagebox("Đã khôi phục #{b[:version]}.\nHãy KHỞI ĐỘNG LẠI SketchUp để dùng bản này.")
+            return
+          end
           src = File.join(b[:dir], 'mt_layout_tools')
           FileUtils.rm_rf(Dir.glob(File.join(plugin_dir, '*')))
           FileUtils.cp_r(File.join(src, '.'), plugin_dir)
           lf = File.join(b[:dir], 'mt_layout_tools.rb')
           FileUtils.cp(lf, loader_file) if File.exist?(lf)
-          Sketchup.write_default(PREF_KEY, 'channel', 'main')
           Sketchup.write_default(PREF_KEY, 'skip_version', VERSION) # không tự nhắc lại bản vừa gỡ
-          UI.messagebox("Đã khôi phục #{b[:version]} và về kênh chính thức.\nHãy KHỞI ĐỘNG LẠI SketchUp để dùng bản này.")
+          UI.messagebox("Đã khôi phục #{b[:version]}.\nHãy KHỞI ĐỘNG LẠI SketchUp để dùng bản này.")
         rescue StandardError => e
           UI.messagebox("Khôi phục thất bại: #{e.message}")
         end
@@ -150,13 +143,12 @@ module MTDesign
 
           if newer?(latest, VERSION)
             notes = info['notes'].to_s.strip
-            kind = channel == 'beta' ? 'BẢN THỬ NGHIỆM' : 'Có bản mới'
-            msg = "#{kind}: #{latest} (đang dùng #{VERSION}).\n"
+            msg = "Có bản mới: #{latest} (đang dùng #{VERSION}).\n"
             msg << "\n#{notes}\n" unless notes.empty?
             msg << "\nCập nhật ngay?"
             download_and_install(info) if UI.messagebox(msg, MB_YESNO) == IDYES
           elsif !silent
-            UI.messagebox("Bạn đang dùng bản mới nhất (#{VERSION})#{channel == 'beta' ? ' – kênh thử nghiệm' : ''}.")
+            UI.messagebox("Bạn đang dùng bản mới nhất (#{VERSION}).")
           end
         rescue JSON::ParserError => e
           UI.messagebox("File version.json không hợp lệ: #{e.message}") unless silent
@@ -254,12 +246,11 @@ module MTDesign
         # Lấy file mới nhất trong kho: ưu tiên GitHub API (không bị cache ~5 phút như raw),
         # lỗi (vd. vượt giới hạn 60 lượt/giờ) thì dùng link raw.
         def fetch_fresh(rel_path, &block)
-          br = branch
-          http_get("#{API_BASE}/#{rel_path}?ref=#{br}", 5, RAW_ACCEPT) do |ok, body, err|
+          http_get("#{API_BASE}/#{rel_path}?ref=#{BRANCH}", 5, RAW_ACCEPT) do |ok, body, err|
             if ok
               block.call(true, body, nil)
             else
-              http_get("https://raw.githubusercontent.com/#{REPO}/#{br}/#{rel_path}?t=#{Time.now.to_i}", 5, {}, &block)
+              http_get("#{RAW_BASE}/#{rel_path}?t=#{Time.now.to_i}", 5, {}, &block)
             end
           end
         end

@@ -1,7 +1,7 @@
 {
-  "version": "2.20.0.b1",
+  "version": "2.20.0",
   "rbz_url": "https://raw.githubusercontent.com/thinhnguyenarc79-debug/mt-layout-tools/main/dist/mt_layout_tools.rbz",
   "rbz_path": "dist/mt_layout_tools.rbz",
-  "sha256": "4db4f394ec71e448bb4f076a3f5f63ce880cc2e5457b5bf9e4ac1262942b4a0a",
-  "notes": "v2.20.0.b1 (THU NGHIEM): kinh trong suot that; net sau kinh phu mau kinh; texture PNG alpha; giu hatch mat cat; sao luu + khoi phuc; kenh thu nghiem."
+  "sha256": "82946118398682b04faadc6af512708ec9d8d3ecb4bb46e2ff0311573d33c87b",
+  "notes": "v2.20.0: Kính trong suốt thật theo vật liệu SketchUp (Material#alpha, texture PNG có alpha) – thấy cấu kiện sau cánh kính trên trục đo, mặt đứng, mặt bằng, mặt cắt, chi tiết và PDF; nét sau kính phủ màu kính; DIM và hatch mặt cắt giữ nguyên. Thêm sao lưu tự động và Khôi phục bản trước (bảng MT)."
 }

@@ -31,14 +31,12 @@
     <button class="ghost" onclick="sketchup.about()">Thông tin phiên bản</button>
     <div id="status"></div>
     <div style="font-size:11px;color:#5b6660;margin-top:4px">
-      <a href="#" onclick="sketchup.restore();return false" style="color:#5b6660">Khôi phục bản trước</a> ·
-      <a href="#" onclick="sketchup.channel();return false" style="color:#5b6660" id="chan">Kênh thử nghiệm: tắt</a>
+      <a href="#" onclick="sketchup.restore();return false" style="color:#5b6660">Khôi phục bản trước</a>
     </div>
   </main>
 <script>
   function setVersion(v) { document.getElementById('ver').textContent = v; }
   function setStatus(t) { document.getElementById('status').textContent = t; }
-  function setChannel(c) { var e = document.getElementById('chan'); e.textContent = 'Kênh thử nghiệm: ' + (c === 'beta' ? 'BẬT' : 'tắt'); e.style.color = c === 'beta' ? '#B3261E' : '#5b6660'; }
   window.onload = function () { sketchup.ready(); };
 </script>
 </body>
