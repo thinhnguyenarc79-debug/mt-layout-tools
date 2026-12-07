@@ -57,11 +57,16 @@ module GL
     AL::Geometry.project(cap, key)
   end
 
-  # nét ngang ở cao độ z (mặt đứng: v = -z - t) phủ đoạn u 100..1100
-  def drawer_line?(v, z = 300)
+  # nét ngang ở cao độ z (mặt đứng: v = -z - t) phủ đoạn u 100..1100 – nằm ở :lines hoặc (sau kính) :vlines
+  def drawer_segs(v, z = 300, list = nil)
     t = -2000.0
     y = -z - t
-    v[:lines].any? { |a, b| (a[1] - y).abs < 0.5 && (b[1] - y).abs < 0.5 && [a[0], b[0]].min <= 101 && [a[0], b[0]].max >= 1099 }
+    (list || (v[:lines] + Array(v[:vlines]))).select { |a, b| (a[1] - y).abs < 0.5 && (b[1] - y).abs < 0.5 }
+  end
+
+  def drawer_line?(v, z = 300, list = nil)
+    s = drawer_segs(v, z, list)
+    !s.empty? && s.map { |a, b| [a[0], b[0]].min }.min <= 101 && s.map { |a, b| [a[0], b[0]].max }.max >= 1099
   end
 
   def fills_of(v, hex)
@@ -75,6 +80,11 @@ class TestGlass < Minitest::Test
     { 'Kính trong' => '#DDEEF233', 'Kính xám khói' => '#4A4F5580', 'Kính trà' => '#7A4E2A73', 'VL 12' => '#2E86C159' }.each do |mat, col|
       v = GL.project(GL.cabinet(mat))
       assert GL.drawer_line?(v), "#{mat}: nét ngăn kéo sau kính phải hiện"
+      refute GL.drawer_line?(v, 300, v[:lines]), "#{mat}: nét sau kính KHÔNG vẽ như nét thường"
+      veils = GL.drawer_segs(v, 300, v[:vlines]).map { |_, _, vl| vl }.uniq
+      assert_equal 1, veils.length
+      assert_equal col[0, 7], veils[0][0, 7], "#{mat}: nét phủ màu kính"
+      assert_equal col[7, 2], veils[0][7, 2], "#{mat}: độ phủ = alpha kính (1 lớp)"
       g = GL.fills_of(v, col)
       refute_empty g, "#{mat}: mảng kính giữ màu + alpha #{col}"
       dr = GL.fills_of(v, '#F0F0F0')
@@ -89,7 +99,7 @@ class TestGlass < Minitest::Test
       v = GL.project(GL.cabinet(mat))
       refute GL.drawer_line?(v), "#{mat}: cánh đặc che ngăn kéo"
       assert(v[:fills].none? { |_, c| c.length == 9 }, "#{mat}: không mảng tô trong suốt nào")
-      assert_nil v[:dim_lines], 'model không có VL trong suốt -> không tính thêm gì'
+      assert_empty v[:vlines], 'model không có VL trong suốt -> không nét phủ kính nào'
     end
   end
 
@@ -97,6 +107,10 @@ class TestGlass < Minitest::Test
   def test_giu_mau_khung_nhom_thung_tu
     v = GL.project(GL.cabinet('Kính trong'))
     refute_empty GL.fills_of(v, '#2B2B2B')
+    # khung nhôm nằm TRƯỚC kính: nét khung vẫn là nét thường (không phủ màu kính)
+    frame = v[:lines].select { |a, b| (a[0] - 0).abs < 0.5 && (b[0] - 0).abs < 0.5 }
+    refute_empty frame
+    assert(v[:vlines].none? { |a, b, _| (a[0] - 0).abs < 0.5 && (b[0] - 0).abs < 0.5 })
     assert(v[:fills].select { |_, c| c.start_with?('#2B2B2B') || c.start_with?('#8B6B4A') }.all? { |_, c| c.length == 7 }, 'đặc, không alpha')
   end
 
@@ -105,6 +119,25 @@ class TestGlass < Minitest::Test
     v = GL.project(GL.cabinet('Kính xám khói', 3))
     assert GL.drawer_line?(v)
     assert_operator GL.fills_of(v, '#4A4F5580').length, :>=, 3 * 2, 'cả 3 lớp kính đều được tô'
+    veil = GL.drawer_segs(v, 300, v[:vlines])[0][2]
+    assert_equal 'DF', veil[7, 2], '3 lớp alpha 0.5 -> phủ 1-0.5^3 = 87.5%'
+    one = GL.drawer_segs(GL.project(GL.cabinet('Kính xám khói')), 300, nil).find { |s| s[2] }[2]
+    ink = AL::Sheet::INK
+    c3 = AL::Sheet.through_glass(ink, veil)
+    c1 = AL::Sheet.through_glass(ink, one)
+    lum = ->(h) { h[1, 2].to_i(16) + h[3, 2].to_i(16) + h[5, 2].to_i(16) }
+    assert_operator (lum.call(c3) - lum.call('#4A4F55')).abs, :<, (lum.call(c1) - lum.call('#4A4F55')).abs, 'nhiều lớp: nét càng ngả về màu kính'
+    refute_equal ink, c1, 'nét sau kính không đậm như mực thường'
+  end
+
+  # Kính KHÔNG làm hiện nét đã bị cấu kiện đặc che: tấm gỗ đặc đặt trước kính che nửa trái ngăn kéo
+  def test_kinh_khong_lam_hien_net_bi_che
+    cap = GL.cabinet('Kính trong')
+    Fake.box(cap, 0, -80, 0, 600, -60, 2000, 'Gỗ')
+    v = GL.project(cap)
+    segs = GL.drawer_segs(v)
+    refute_empty segs
+    assert(segs.all? { |a, b| [a[0], b[0]].min >= 600 - 0.5 }, 'phần sau tấm gỗ đặc vẫn bị che, kể cả khi có kính')
   end
 
   # ---- 5. Trục đo, mặt bằng, mặt bên: cùng cơ chế ----
@@ -113,7 +146,8 @@ class TestGlass < Minitest::Test
     refute_empty GL.fills_of(v, '#')
     assert(v[:fills].any? { |_, c, g| c.length == 9 && g && g.length == 9 }, 'trục đo: màu đổ bóng + đơn sắc đều giữ alpha')
     wood = GL.project(GL.cabinet('Gỗ'), 'iso')
-    assert_operator v[:lines].length, :>, wood[:lines].length, 'trục đo: thấy thêm nét sau kính'
+    refute_empty v[:vlines], 'trục đo: thấy nét sau kính (phủ màu kính)'
+    assert_empty wood[:vlines]
     %w[left top].each do |k|
       refute_nil GL.project(GL.cabinet('Kính trong'), k)[:lines]
     end
@@ -123,10 +157,18 @@ class TestGlass < Minitest::Test
   def test_moc_dim_khong_doi
     g = GL.project(GL.cabinet('Kính trong'))
     w = GL.project(GL.cabinet('Kính giả'))
-    refute_nil g[:dim_lines]
     g[:dims] = w[:dims] = true
     assert_equal AL::DimensionEngine.view_breaks(w, 0), AL::DimensionEngine.view_breaks(g, 0)
-    refute_equal g[:lines].length, g[:dim_lines].length, 'nét hiển thị nhiều hơn nét tính DIM'
+    refute_empty g[:vlines]
+  end
+
+  def test_sheet_ve_net_sau_kinh_nhat_hon
+    v = GL.project(GL.cabinet('Kính xám khói'))
+    cv = AL::Canvas.new(:svg, 420, 297)
+    AL::Sheet.send(:draw_vlines, cv, v, ->(p) { [10 + p[0] / 20.0, 10 + p[1] / 20.0] }, 0.25)
+    col = AL::Sheet.through_glass(AL::Sheet::INK, v[:vlines][0][2])
+    assert_includes cv.svg, col
+    refute_includes cv.svg, %(stroke="#{AL::Sheet::INK}")
   end
 
   # ---- 7. Mặt trước / mặt sau ----
@@ -169,12 +211,11 @@ class TestGlass < Minitest::Test
     assert_equal ['#112233', nil], AL::Canvas.rgba('#112233FF')
   end
 
-  # ---- 9. Mặt cắt: tiết diện vật liệu trong suốt không hatch (theo alpha, không theo tên) ----
-  def test_mat_cat_kinh_khong_hatch
+  # ---- 9. Mặt cắt: GIỮ quy ước hatch hiện có (không bỏ hatch chỉ vì alpha < 1) ----
+  def test_mat_cat_giu_quy_uoc_hatch
     lp = [[[0, 0], [100, 0], [100, 10], [0, 10]]]
-    assert_empty AL::SectionEngine.hatch_by_material(lp, ['VL 12'], [true])
-    refute_empty AL::SectionEngine.hatch_by_material(lp, ['VL 12'], [false])
-    refute_empty AL::SectionEngine.hatch_by_material(lp, [nil], nil)
+    refute_empty AL::SectionEngine.hatch_by_material(lp, ['VL 12']), 'alpha < 1 nhưng không phải kính theo quy ước -> vẫn hatch'
+    assert_empty AL::SectionEngine.hatch_by_material(lp, ['Kính trong']), 'quy ước tiết diện kính giữ nguyên'
   end
 
   def test_mat_cat_thay_sau_kinh_va_tiet_dien_kinh
@@ -185,11 +226,10 @@ class TestGlass < Minitest::Test
     end
     g = mk.call('Kính trong')
     w = mk.call('Kính giả')
-    assert_operator g[:lines].length, :>, w[:lines].length, 'mặt cắt: thấy ngăn kéo dưới đợt kính'
-    i = g[:cut][:loop_mats].index('Kính trong')
-    refute_nil i
-    assert g[:cut][:loop_clear][i], 'tiết diện kính: không hatch (theo alpha)'
-    refute w[:cut][:loop_clear][w[:cut][:loop_mats].index('Kính giả')], 'tên "Kính" nhưng alpha = 1 -> hatch như vật liệu đặc'
+    refute_empty g[:vlines], 'mặt cắt: thấy ngăn kéo dưới đợt kính (phủ màu kính)'
+    assert_empty w[:vlines]
+    refute_nil g[:cut][:loop_mats].index('Kính trong')
+    refute g[:cut].key?(:loop_clear), 'mặt cắt không thêm quy tắc hatch mới'
     refute_empty g[:fills].select { |_, c| c.length == 9 }
   end
 
@@ -198,8 +238,8 @@ class TestGlass < Minitest::Test
     src[:key] = 'front'
     det = { 'n' => 1, 'src' => 'front', 'rect' => [50, 1600, 600, 1950], 'scale' => 5 }
     dv = AL::DetailEngine.build(src, det)
-    refute_nil dv[:dim_lines]
-    assert_operator dv[:lines].length, :>, dv[:dim_lines].length
+    refute_empty dv[:vlines], 'chi tiết giữ nét sau kính kèm màu kính'
+    assert(dv[:vlines].all? { |a, b, vl| vl.length == 9 && [a, b].flatten.all? { |x| x > -0.01 } })
     assert(src[:fills].any? { |tri, c| c.length == 9 && AL::DetailEngine.overlaps?(tri, det['rect']) }, 'mảng kính trong vùng chi tiết')
   end
 end
@@ -259,6 +299,32 @@ class TestGlassExtractor < Minitest::Test
     k3 = ex.material_key(GX::Mat.new('VL 7', [10, 20, 30], 0.6))
     assert_equal 0.6, ex.materials[k3]['alpha'], 'tên không có "kính" nhưng alpha < 1 -> trong suốt'
     assert_equal '#0A141E', ex.materials[k3]['color']
+  end
+
+  # texture PNG có kênh alpha: lấy alpha trung bình; JPG không đọc ảnh
+  Rep = Struct.new(:width, :height, :bits_per_pixel, :data, :row_padding)
+  Tex = Struct.new(:filename, :image_width, :rep) { def image_rep; rep; end }
+
+  def tex_mat(name, file, alphas, mat_alpha = 1.0)
+    w = alphas.length
+    data = alphas.map { |a| [200, 100, 50, a].pack('C4') }.join
+    m = GX::Mat.new(name, [120, 140, 160], mat_alpha)
+    t = Tex.new(file, w, Rep.new(w, 1, 32, data, 0))
+    m.define_singleton_method(:texture) { t }
+    m
+  end
+
+  def test_texture_png_co_alpha
+    ex = AL::Extractor.new
+    k = ex.material_key(tex_mat('Lưới PNG', 'luoi.png', [255, 0, 255, 0]))
+    assert_in_delta 0.5, ex.materials[k]['alpha'], 0.01
+    assert_equal '#788CA0', ex.materials[k]['color'], 'giữ màu vật liệu (màu trung bình SketchUp trả về)'
+    k = ex.material_key(tex_mat('Kính hoa', 'hoa.png', [128, 128], 0.5))
+    assert_in_delta 0.25, ex.materials[k]['alpha'], 0.01, 'alpha vật liệu × alpha texture'
+    k = ex.material_key(tex_mat('Gỗ JPG', 'go.jpg', [0, 0]))
+    refute ex.materials[k].key?('alpha'), 'JPG không có kênh alpha -> đặc, không đọc ảnh'
+    k = ex.material_key(tex_mat('PNG đặc', 'dac.png', [255, 255]))
+    refute ex.materials[k].key?('alpha')
   end
 
   def test_gan_truc_tiep_vao_face

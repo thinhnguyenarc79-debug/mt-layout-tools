@@ -265,7 +265,7 @@ module MTDesign
             # v2.20 vật liệu trong suốt: hướng tới người xem (chọn VL mặt trước/sau), nét thấy khi coi kính là đặc
             @g = HiddenFill.viewer_dir(@fn)
             @clear_any = false
-            @dlines = []
+            @vlines = []
           end
 
           # Vật liệu thấy được của 1 tam giác [a, b, c, mkey, VL mặt trước, VL mặt sau]: mặt trước quay về người xem
@@ -345,9 +345,10 @@ module MTDesign
               xs = [a[0], b[0], c[0]]
               ys = [a[1], b[1], c[1]]
               k = vis_key(tr)
-              cl = clear_key?(k) # mặt trong suốt (Material#alpha < 1): không che nét phía sau
+              cl = clear_key?(k) # mặt trong suốt (Material#alpha < 1): không che nét phía sau, chỉ phủ màu lên nét
               @clear_any = true if cl
-              @tris << [[a, b, c], area, [xs.min, xs.max, ys.min, ys.max], [a[2], b[2], c[2]].max, k, tr, cl]
+              @tris << [[a, b, c], area, [xs.min, xs.max, ys.min, ys.max], [a[2], b[2], c[2]].max, k, tr, cl,
+                        cl ? Geometry.veil_layer(@cap.materials[k]) : nil]
             end
             @phase = :edges
             @i = 0
@@ -429,9 +430,7 @@ module MTDesign
 
               seg = @segs[@seg_i]
               if @level == 3
-                ln = [[seg[0][0] - @l, seg[0][1] - @t], [seg[1][0] - @l, seg[1][1] - @t]]
-                @lines << ln
-                @dlines << ln if @clear_any
+                @lines << [[seg[0][0] - @l, seg[0][1] - @t], [seg[1][0] - @l, seg[1][1] - @t]]
               else
                 @cur ||= { cands: Geometry.candidates(seg, @tris, @grid, @stamp, @seg_i), ci: 0, hidden: [], glass: [] }
                 cands = @cur[:cands]
@@ -443,16 +442,20 @@ module MTDesign
                   iv = Geometry.hidden_interval(seg, tr[0], tr[1])
                   next unless iv
 
-                  # mặt trong suốt không che nét: cấu kiện sau cánh kính vẫn thấy (như SketchUp)
-                  tr[6] ? @cur[:glass] << iv : @cur[:hidden] << iv
+                  # mặt trong suốt không che nét: cấu kiện sau cánh kính vẫn thấy (như SketchUp) nhưng bị kính phủ màu
+                  tr[6] ? @cur[:glass] << [iv[0], iv[1], tr[7], tr[3]] : @cur[:hidden] << iv
                 end
-                vis = Geometry.merge_visible(seg, @cur[:hidden]).map do |p, q|
-                  [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]]
-                end
-                @lines.concat(vis)
-                if @clear_any
-                  # nét thấy khi coi kính là đặc – chỉ để tính mốc DIM (không DIM cấu kiện chỉ vì nhìn xuyên kính)
-                  @dlines.concat(@cur[:glass].empty? ? vis : Geometry.merge_visible(seg, @cur[:hidden] + @cur[:glass]).map { |p, q| [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]] })
+                if @cur[:glass].empty?
+                  Geometry.merge_visible(seg, @cur[:hidden]).each do |p, q|
+                    @lines << [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]]
+                  end
+                else
+                  # phần nét sau kính tách riêng (:vlines) kèm "màn kính" đã ghép các lớp -> vẽ theo màu/alpha kính;
+                  # phần không sau kính giữ ở :lines như cũ (mốc DIM, nối nét... không đổi)
+                  Geometry.veiled_parts(seg, @cur[:hidden], @cur[:glass]).each do |p, q, veil|
+                    ln = [[p[0] - @l, p[1] - @t], [q[0] - @l, q[1] - @t]]
+                    veil ? @vlines << (ln << veil) : @lines << ln
+                  end
                 end
                 if @key == 'iso' # nét khuất (tùy chọn hiển thị) – phần bù của nét thấy
                   Geometry.merge_hidden(seg, @cur[:hidden]).each do |p, q|
@@ -571,9 +574,9 @@ module MTDesign
             stats = { 'tris' => @tris.length, 'edges_in' => @cap.edges.length, 'edges' => @segs.length,
                       'level' => @level, 'lines' => @lines.length, 'seconds' => @busy.round(2) }
             @result = { key: @key, name: @title, lines: @lines, fills: @fills, hlines: @hlines, w: @w, h: @h, dims: @key != 'iso',
-                        dim_lines: (@clear_any ? @dlines : nil),
+                        vlines: @vlines,
                         level: @level, notes: @notes, stats: stats, origin: [@l, @t], fn: @fn }
-            @tris = @src = @stamp = @grid = @tree = @walker = @dlines = nil # giải phóng bộ nhớ
+            @tris = @src = @stamp = @grid = @tree = @walker = nil # giải phóng bộ nhớ
             @phase = :done
             true
           end
@@ -601,6 +604,66 @@ module MTDesign
             out << k
           end
           out
+        end
+
+        # Lớp kính của 1 vật liệu trong suốt: [r, g, b, alpha] (màu gốc vật liệu 0..255, alpha 0..1).
+        def veil_layer(mat)
+          h = mat['color'].to_s
+          [h[1, 2].to_i(16), h[3, 2].to_i(16), h[5, 2].to_i(16), mat['alpha'].to_f]
+        end
+
+        # Ghép các lớp kính phủ lên 1 nét (xa -> gần): màu nét = mực*(1-A) + V*A. Trả "#RRGGBBAA" của màn ghép (V, A).
+        def veil_of(layers)
+          tr = 1.0
+          acc = [0.0, 0.0, 0.0]
+          layers.sort_by { |l| l[1] }.each do |(r, g, b, a), _d|
+            acc = [acc[0] * (1 - a) + r * a, acc[1] * (1 - a) + g * a, acc[2] * (1 - a) + b * a]
+            tr *= (1 - a)
+          end
+          big = 1.0 - tr
+          return nil if big < 0.004
+
+          c = acc.map { |x| (x / big).round.clamp(0, 255) }
+          format('#%02X%02X%02X%02X', c[0], c[1], c[2], (big * 255).round.clamp(1, 255))
+        end
+
+        # Đoạn thấy (không bị mặt đặc che) tách theo các lớp kính phủ lên: [[p, q, veil|nil]].
+        # glass: [[t0, t1, lớp, độ sâu], ...]. Mặt đặc vẫn che như cũ – kính không làm hiện nét đã bị che.
+        def veiled_parts(seg, hidden, glass)
+          a, b = seg
+          vis = []
+          cur = 0.0
+          hidden.sort_by(&:first).each do |u, v|
+            next if v < cur
+
+            vis << [cur, u] if u - cur > EPS
+            cur = v if v > cur
+          end
+          vis << [cur, 1.0] if 1.0 - cur > EPS
+          out = []
+          vis.each do |lo, hi|
+            ts = [lo, hi]
+            glass.each do |g0, g1|
+              ts << g0 if g0 > lo && g0 < hi
+              ts << g1 if g1 > lo && g1 < hi
+            end
+            prev = nil
+            ts.uniq.sort.each_cons(2) do |t0, t1|
+              next if t1 - t0 < EPS
+
+              m = (t0 + t1) / 2.0
+              veil = veil_of(glass.select { |g0, g1| g0 <= m && m <= g1 }.map { |_, _, l, d| [l, d] })
+              if prev && prev[2] == veil && (prev[1] - t0).abs < EPS
+                prev[1] = t1
+              else
+                prev = [t0, t1, veil]
+                out << prev
+              end
+            end
+          end
+          pt = ->(k) { [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] }
+          out.map { |t0, t1, veil| [pt.call(t0), pt.call(t1), veil] }
+             .reject { |p, q, _| Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.2 }
         end
 
         # Từ các khoảng bị che -> các đoạn còn thấy.

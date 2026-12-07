@@ -192,8 +192,7 @@ module MTDesign
               smats << @cut_mats[i]
             end
             lps = SectionEngine.loops(segs)
-            v[:cut] = { segs: segs, loops: lps, loop_mats: SectionEngine.loop_materials(lps, segs, smats, @cap.materials),
-                        loop_clear: SectionEngine.loop_clear(lps, segs, smats, @cap.materials) }
+            v[:cut] = { segs: segs, loops: lps, loop_mats: SectionEngine.loop_materials(lps, segs, smats, @cap.materials) }
             v[:section] = @sec
             v[:stats]['cut_segments'] = segs.length
             v[:stats]['cut_loops'] = v[:cut][:loops].length
@@ -216,10 +215,6 @@ module MTDesign
           lps.map { |lp| lp.flat_map { |p| at[key.call(p)] }.compact.tally.max_by { |_, n| n }&.first }
         end
 
-        # v2.20: tiết diện của vật liệu TRONG SUỐT thật (Material#alpha < 1) -> không hatch (như kính), không dựa vào tên
-        def loop_clear(lps, segs, mats, table)
-          loop_keys(lps, segs, mats).map { |m| m && table[m] && table[m]['alpha'] ? true : false }
-        end
 
         # Kiểu hatch theo tên vật liệu (chỉ dựa trên vật liệu có trong model): [bước mm, kiểu] kiểu: :d45, :cross, :none
         def hatch_style(name)
@@ -232,12 +227,10 @@ module MTDesign
         end
 
         # Hatch theo vật liệu từng vòng (gỗ/ván: 45°, kim loại/đá: lưới chéo, kính: để trống).
-        def hatch_by_material(loops, names, clear = nil)
-          clear = Array(clear)
-          return hatch(loops) if (names.nil? || names.compact.empty?) && !clear.any?
+        def hatch_by_material(loops, names)
+          return hatch(loops) if names.nil? || names.compact.empty?
 
-          names ||= []
-          loops.each_index.group_by { |i| clear[i] ? [nil, :none] : hatch_style(names[i]) }.flat_map do |(sp, kind), ids|
+          loops.each_index.group_by { |i| hatch_style(names[i]) }.flat_map do |(sp, kind), ids|
             lps = ids.map { |i| loops[i] }
             case kind
             when :none then []
@@ -282,9 +275,8 @@ module MTDesign
         def suggest(front)
           l, t = front[:origin]
           w, h = front[:w], front[:h]
-          ln = front[:dim_lines] || front[:lines] # cấu kiện chỉ thấy qua kính không làm đổi đề xuất
-          xs = DimensionEngine.breaks(ln, 0, w, [h * 0.3, 150.0].min, 0)
-          ys = DimensionEngine.breaks(ln, 1, h, [w * 0.3, 150.0].min, 0)
+          xs = DimensionEngine.breaks(front[:lines], 0, w, [h * 0.3, 150.0].min, 0)
+          ys = DimensionEngine.breaks(front[:lines], 1, h, [w * 0.3, 150.0].min, 0)
           cols = xs.each_cons(2).map { |a, b| [b - a, (a + b) / 2.0] }.sort_by { |g, _| -g }
           rows = ys.each_cons(2).map { |a, b| [b - a, (a + b) / 2.0] }.sort_by { |g, _| -g }
           out = []

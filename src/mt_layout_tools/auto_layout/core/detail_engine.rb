@@ -247,7 +247,7 @@ module MTDesign
           x0, y0, x1, y1 = rect
           m = [x1 - x0, y1 - y0].max * 0.75
           win = [x0 - m, y0 - m, x1 + m, y1 + m]
-          all = Array(src[:lines]) + Array(src[:cut] && src[:cut][:segs])
+          all = Array(src[:lines]) + Array(src[:vlines]).map { |a, b, _| [a, b] } + Array(src[:cut] && src[:cut][:segs])
           all.filter_map do |a, b|
             next unless a && b
 
@@ -271,8 +271,8 @@ module MTDesign
           shape = (det['marker'] || {})['shape'] || 'rect'
           clip = shape == 'rect' ? ->(a, b) { clip_seg(a, b, det['rect']) } : ->(a, b) { clip_ellipse(a, b, det['rect']) }
           lines = src[:lines].filter_map { |a, b| (s = clip.call(a, b)) && s.map(&shift) }
-          # nét dùng tính mốc DIM (kính coi như đặc – không DIM cấu kiện chỉ thấy qua kính); nil = giống lines
-          dlines = src[:dim_lines] && src[:dim_lines].filter_map { |a, b| (s = clip.call(a, b)) && s.map(&shift) }
+          # nét sau kính (vẽ theo màu/alpha kính) – cắt theo vùng khoanh như nét thường
+          vlines = Array(src[:vlines]).filter_map { |a, b, veil| (s = clip.call(a, b)) && (s.map(&shift) << veil) }
           fills_in = Array(src[:fills]).count { |tri, _| overlaps?(tri, det['rect']) }
           cut_in = src[:cut] ? Array(src[:cut][:segs]).count { |a, b| clip_seg(a, b, det['rect']) } : 0
           stats = { 'src' => src[:key].to_s, 'rect' => det['rect'], 'lines_src' => Array(src[:lines]).length,
@@ -285,7 +285,7 @@ module MTDesign
 
           {
             key: key(det), name: label(det), w: x1 - x0, h: y1 - y0, dims: true, level: src[:level],
-            lines: lines, dim_lines: dlines, fills: [], notes: [], stats: {}, fixed_scale: det['scale'], snap_more: around(src, det['rect']),
+            lines: lines, vlines: vlines, fills: [], notes: [], stats: {}, fixed_scale: det['scale'], snap_more: around(src, det['rect']),
             detail: { src: src, rect: det['rect'], shape: shape, n: det['n'], fill: det['fill'], stats: stats },
             border: shape == 'rect' ? nil : ellipse_pts(x1 - x0, y1 - y0)
           }

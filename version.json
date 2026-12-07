@@ -1,7 +1,7 @@
 {
-  "version": "2.20.0",
+  "version": "2.20.0.b1",
   "rbz_url": "https://raw.githubusercontent.com/thinhnguyenarc79-debug/mt-layout-tools/main/dist/mt_layout_tools.rbz",
   "rbz_path": "dist/mt_layout_tools.rbz",
-  "sha256": "20fe1c170785366b7fc8602fbda3e7f2a83616087119d538a2a165c4112891cd",
-  "notes": "v2.20.0 (thử nghiệm): vật liệu kính trong suốt thật theo Material#alpha – thấy cấu kiện sau cánh kính trên mọi hình chiếu và PDF."
+  "sha256": "4db4f394ec71e448bb4f076a3f5f63ce880cc2e5457b5bf9e4ac1262942b4a0a",
+  "notes": "v2.20.0.b1 (THU NGHIEM): kinh trong suot that; net sau kinh phu mau kinh; texture PNG alpha; giu hatch mat cat; sao luu + khoi phuc; kenh thu nghiem."
 }

@@ -43,14 +43,64 @@ module MTDesign
 
         OPAQUE = 0.999 unless defined?(OPAQUE)
 
+        # Độ trong suốt hiệu dụng = Material#alpha × alpha trung bình của texture PNG (nếu ảnh có kênh alpha).
+        # Bản vẽ 2D tô mỗi mặt 1 màu (màu trung bình của texture như SketchUp trả về ở Material#color) nên texture
+        # có alpha được thể hiện bằng độ trong suốt TRUNG BÌNH, không cắt từng điểm ảnh (giới hạn đã ghi rõ).
         def material_alpha(mat)
-          return 1.0 unless mat.respond_to?(:alpha)
-
-          a = mat.alpha.to_f
-          return 1.0 if a.nan? || a >= OPAQUE
-          return 1.0 if mat.respond_to?(:use_alpha?) && !mat.use_alpha? && a >= OPAQUE
+          a = mat.respond_to?(:alpha) ? mat.alpha.to_f : 1.0
+          a = 1.0 if a.nan? || a > 1.0
+          a *= texture_alpha(mat)
+          return 1.0 if a >= OPAQUE
 
           [[a, 0.0].max, 1.0].min.round(3)
+        end
+
+        # Alpha trung bình của texture (lấy mẫu <= 4096 điểm ảnh, đọc 1 lần cho mỗi vật liệu). Lỗi/không có -> 1.0.
+        TEX_SAMPLES = 4096 unless defined?(TEX_SAMPLES)
+
+        def texture_alpha(mat)
+          tex = mat.respond_to?(:texture) && mat.texture
+          return 1.0 unless tex && tex.respond_to?(:image_rep)
+          # JPG/BMP không có kênh alpha -> khỏi đọc ảnh (nhanh, không đổi gì với texture gỗ/đá thông thường)
+          fname = tex.respond_to?(:filename) ? tex.filename.to_s : ''
+          return 1.0 unless fname.empty? || fname =~ /\.(png|tga|tiff?|psd|webp|gif)\z/i
+
+          key = "#{mat.display_name}|#{fname}|#{tex.respond_to?(:image_width) ? tex.image_width : 0}"
+          @tex_alpha ||= {}
+          return @tex_alpha[key] if @tex_alpha.key?(key)
+
+          @tex_alpha[key] = texture_alpha_read(tex)
+        rescue StandardError
+          1.0
+        end
+
+        def texture_alpha_read(tex)
+          rep = tex.image_rep
+          return 1.0 unless rep && rep.respond_to?(:bits_per_pixel) && rep.bits_per_pixel.to_i == 32
+
+          data = rep.data
+          w = rep.width.to_i
+          h = rep.height.to_i
+          return 1.0 if data.nil? || w <= 0 || h <= 0
+
+          row = w * 4 + (rep.respond_to?(:row_padding) ? rep.row_padding.to_i : 0)
+          n = w * h
+          step = [n / TEX_SAMPLES, 1].max
+          sum = 0
+          cnt = 0
+          k = 0
+          while k < n
+            off = (k / w) * row + (k % w) * 4 + 3 # byte alpha (BGRA/RGBA đều ở vị trí thứ 4)
+            b = data.getbyte(off)
+            break unless b
+
+            sum += b
+            cnt += 1
+            k += step
+          end
+          cnt.zero? ? 1.0 : sum / (255.0 * cnt)
+        rescue StandardError
+          1.0
         end
 
         def tag_of(e)

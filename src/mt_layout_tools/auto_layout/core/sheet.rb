@@ -550,6 +550,7 @@ module MTDesign
               v[:hlines].each { |a, b| cv.line(tf.call(a), tf.call(b), 0.13, '#8A8F8B', [1.2, 0.8]) }
             end
             polylines(v, tf).each { |pl| cv.polyline(pl, (page['pens'] || {})['line'] || 0.25, INK) }
+            draw_vlines(cv, v, tf, (page['pens'] || {})['line'] || 0.25)
             draw_cut(cv, v, tf, page['pens'])
             cv.polyline(v[:border].map(&tf), 0.18, CUT_RED, [1.5, 0.8]) if v[:border] # viền chi tiết tròn/elip
             cv.rect(ox, oy, vw, vh, nil, '#8A8F8B', 0.2) if v[:frame] # khung chi tiết cấu tạo
@@ -592,7 +593,7 @@ module MTDesign
 
           loops = v[:cut][:loops].map { |lp| lp.map(&tf) }
           pen ||= {}
-          SectionEngine.hatch_by_material(loops, v[:cut][:loop_mats], v[:cut][:loop_clear]).each { |a, b| cv.line(a, b, pen['hatch'] || 0.13, HATCH) }
+          SectionEngine.hatch_by_material(loops, v[:cut][:loop_mats]).each { |a, b| cv.line(a, b, pen['hatch'] || 0.13, HATCH) }
           chain(v[:cut][:segs].map { |a, b| [tf.call(a), tf.call(b)] }).each { |pl| cv.polyline(pl, pen['cut'] || 0.5, INK) }
         end
 
@@ -629,6 +630,7 @@ module MTDesign
             cv.fill_runs(fl.map { |tri, color| [tri.map(&tf), color] }) unless fl.empty?
             pls = chain(v[:lines].map { |a, b| [[ox + a[0] / s, oy + a[1] / s], [ox + b[0] / s, oy + b[1] / s]] })
             pls.each { |pl| cv.polyline(pl, 0.3, INK) }
+            draw_vlines(cv, v, ->(p) { [ox + p[0] / s, oy + p[1] / s] }, 0.3)
             draw_cut(cv, src, tf, page['pens'])
             drawn = { 'fills' => fl.length, 'polylines' => pls.length }
           end
@@ -717,6 +719,28 @@ module MTDesign
             w = orient == 'v' ? [[q[0] - look * 0.9, q[1] - 0.6], [q[0] - look * 0.9, q[1] + 0.6]] : [[q[0] - 0.6, q[1] - look * 0.9], [q[0] + 0.6, q[1] - look * 0.9]]
             w.each { |z| cv.line(q, z, 0.3, CUT_RED) }
           end
+        end
+
+        # v2.20: nét nằm SAU KÍNH – cùng nét bút nhưng màu = mực trộn qua các lớp kính phía trước (màu + alpha thật),
+        # nên không đậm như khi không có cánh; kính càng đục / càng nhiều lớp nét càng nhạt và ngả màu kính.
+        def draw_vlines(cv, v, tf, wt)
+          vl = v[:vlines]
+          return if vl.nil? || vl.empty?
+
+          vl.group_by { |_, _, veil| veil }.each do |veil, segs|
+            col = Sheet.through_glass(INK, veil)
+            chain(segs.map { |a, b, _| [tf.call(a), tf.call(b)] }).each { |pl| cv.polyline(pl, wt, col) }
+          end
+        end
+
+        # mực ink nhìn qua màn kính "#RRGGBBAA" (màu V, độ phủ A): ink*(1-A) + V*A
+        def self.through_glass(ink, veil)
+          return ink unless veil && veil.length == 9
+
+          a = veil[7, 2].to_i(16) / 255.0
+          i = [ink[1, 2], ink[3, 2], ink[5, 2]].map { |h| h.to_i(16) }
+          g = [veil[1, 2], veil[3, 2], veil[5, 2]].map { |h| h.to_i(16) }
+          format('#%02X%02X%02X', *i.each_index.map { |k| (i[k] * (1 - a) + g[k] * a).round.clamp(0, 255) })
         end
 
         # Đường gấp khúc của hình (đã nối sẵn theo lô bởi ChainBuilder nếu có), đổi sang giấy rồi rút gọn điểm.

@@ -24,6 +24,7 @@ module MTDesign
         def refresh_version
           return unless @dialog && @dialog.visible?
           @dialog.execute_script("setVersion(#{LayoutTools::VERSION.inspect})")
+          @dialog.execute_script("setChannel(#{Updater.channel.inspect})")
         end
 
         private
@@ -41,6 +42,7 @@ module MTDesign
           d.set_file(HTML_FILE)
           d.add_action_callback('ready') do |_ctx|
             d.execute_script("setVersion(#{VERSION.inspect})")
+            d.execute_script("setChannel(#{Updater.channel.inspect})")
           end
           d.add_action_callback('update') do |_ctx|
             set_status('Đang kiểm tra cập nhật...')
@@ -48,6 +50,8 @@ module MTDesign
           end
           d.add_action_callback('detail') { |_ctx| AutoLayout.show }
           d.add_action_callback('about') { |_ctx| LayoutTools.show_about }
+          d.add_action_callback('channel') { |_ctx| Updater.toggle_channel }
+          d.add_action_callback('restore') { |_ctx| Updater.restore }
           d
         end
       end

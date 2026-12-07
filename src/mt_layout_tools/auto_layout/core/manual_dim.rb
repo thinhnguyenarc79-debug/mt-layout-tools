@@ -139,7 +139,7 @@ module MTDesign
         # đường đánh dấu mặt cắt (những thứ đó không nằm trong v[:lines] / v[:cut][:segs]).
         def segs(v)
           v[:snap_segs] ||= begin
-            all = Array(v[:lines]) + Array(v[:cut] && v[:cut][:segs]) + Array(v[:snap_more]) # snap_more: hình nguồn quanh chi tiết
+            all = Array(v[:lines]) + Array(v[:vlines]).map { |a, b, _| [a, b] } + Array(v[:cut] && v[:cut][:segs]) + Array(v[:snap_more]) # snap_more: hình nguồn quanh chi tiết
             seen = {}
             out = []
             all.each do |p, q|
@@ -173,7 +173,7 @@ module MTDesign
         end
 
         def segs_total(v)
-          Array(v[:lines]).length + Array(v[:cut] && v[:cut][:segs]).length + Array(v[:snap_more]).length
+          Array(v[:lines]).length + Array(v[:vlines]).length + Array(v[:cut] && v[:cut][:segs]).length + Array(v[:snap_more]).length
         end
 
         def dist_seg(p, s)
